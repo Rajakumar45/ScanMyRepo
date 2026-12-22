@@ -34,7 +34,7 @@ class RepoError(Exception):
     pass
 
 
-_URL_RE = re.compile(r"github\.com[:/]+([^/]+)/([^/.\s]+)", re.I)
+_URL_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s?#]+)", re.I)
 
 
 def parse_repo(repo_url: str) -> tuple[str, str]:
@@ -42,7 +42,7 @@ def parse_repo(repo_url: str) -> tuple[str, str]:
     repo_url = repo_url.strip()
     m = _URL_RE.search(repo_url)
     if m:
-        return m.group(1), m.group(2)
+        return m.group(1), m.group(2).removesuffix(".git")
     if "/" in repo_url and " " not in repo_url:
         owner, _, name = repo_url.partition("/")
         name = name.split("/")[0].removesuffix(".git")

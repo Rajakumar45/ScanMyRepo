@@ -7,12 +7,19 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
 from .repo import RepoFile
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+OSV_VULN_URL = "https://api.osv.dev/v1/vulns/"
+MAX_LOOKUPS = 300  # cap advisory detail requests per scan
+
+_RANK = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+_OSV_LEVELS = {"CRITICAL": "critical", "HIGH": "high", "MODERATE": "medium",
+               "MEDIUM": "medium", "LOW": "low"}
 
 
 def _parse_package_json(content: str) -> list[tuple[str, str, str]]:
@@ -52,14 +59,27 @@ def _collect(files: list[RepoFile]) -> list[tuple[str, str, str, str]]:
     return pkgs
 
 
-def _severity_from_osv(vuln: dict) -> str:
-    # OSV severity is inconsistent; infer from CVSS score when present.
-    for sev in vuln.get("severity", []) or []:
-        score = sev.get("score", "")
-        m = re.search(r"/AV:", score)  # CVSS vector — treat as high by default
-        if m:
-            return "high"
-    return "medium"
+def _fetch_severities(ids: set[str]) -> dict[str, str]:
+    """Look up each advisory's published severity.
+
+    The batch endpoint returns only advisory ids, so details need a request
+    each. GitHub advisories (GHSA) carry a severity label, so they go first.
+    Advisories without a usable label are left out of the result.
+    """
+    ordered = sorted(ids, key=lambda i: (not i.startswith("GHSA-"), i))[:MAX_LOOKUPS]
+
+    with httpx.Client(timeout=10) as client:
+        def lookup(vuln_id: str) -> tuple[str, str | None]:
+            try:
+                resp = client.get(OSV_VULN_URL + vuln_id)
+                resp.raise_for_status()
+                label = (resp.json().get("database_specific") or {}).get("severity")
+            except (httpx.HTTPError, json.JSONDecodeError):
+                return vuln_id, None
+            return vuln_id, _OSV_LEVELS.get(str(label).upper())
+
+        with ThreadPoolExecutor(max_workers=20) as pool:
+            return {i: sev for i, sev in pool.map(lookup, ordered) if sev}
 
 
 def scan_dependencies(files: list[RepoFile]) -> list[dict]:
@@ -79,14 +99,19 @@ def scan_dependencies(files: list[RepoFile]) -> list[dict]:
     except (httpx.HTTPError, json.JSONDecodeError):
         return []  # OSV unreachable — fail soft, don't break the scan
 
+    severities = _fetch_severities(
+        {v["id"] for res in results for v in res.get("vulns") or [] if "id" in v}
+    )
+
     out: list[dict] = []
     for (eco, name, ver, src), res in zip(pkgs, results):
         vulns = res.get("vulns") or []
         if not vulns:
             continue
         ids = ", ".join(v.get("id", "?") for v in vulns[:5])
-        sev = max((_severity_from_osv(v) for v in vulns), default="medium",
-                  key=lambda s: {"high": 2, "medium": 1}.get(s, 0))
+        # Worst known severity wins; "medium" when no advisory publishes one.
+        known = [severities[v["id"]] for v in vulns if v.get("id") in severities]
+        sev = max(known, default="medium", key=_RANK.__getitem__)
         out.append({
             "category": "dependency",
             "severity": sev,
