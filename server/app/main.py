@@ -8,11 +8,11 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from .models import Finding, ScanRequest, ScanResult, ScanSummary
+from .models import Coverage, Finding, ScanRequest, ScanResult, ScanSummary
 from .ai.explain import ai_enabled, explain_findings
 from .scanner.configs import scan_configs
 from .scanner.deps import scan_dependencies
-from .scanner.repo import RepoError, fetch_repo
+from .scanner.repo import MAX_FILES, RepoError, fetch_repo
 from .scanner.secrets import scan_secrets
 
 load_dotenv()
@@ -45,7 +45,8 @@ def scan(req: ScanRequest) -> ScanResult:
     except RepoError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    raw = scan_secrets(files) + scan_dependencies(files) + scan_configs(files)
+    dep_findings, dep_coverage = scan_dependencies(files)
+    raw = scan_secrets(files) + dep_findings + scan_configs(files)
     raw = explain_findings(raw)
 
     findings = [
@@ -61,4 +62,5 @@ def scan(req: ScanRequest) -> ScanResult:
         setattr(summary, f.severity, getattr(summary, f.severity) + 1)
 
     return ScanResult(repo=slug, summary=summary, findings=findings,
+                      coverage=Coverage(files_capped=len(files) >= MAX_FILES, **dep_coverage),
                       ai_enabled=ai_enabled())

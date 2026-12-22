@@ -82,10 +82,36 @@ def _fetch_severities(ids: set[str]) -> dict[str, str]:
             return {i: sev for i, sev in pool.map(lookup, ordered) if sev}
 
 
-def scan_dependencies(files: list[RepoFile]) -> list[dict]:
+def _count_declared(files: list[RepoFile]) -> int:
+    """Count every package listed, including ones with no version we can check."""
+    total = 0
+    for f in files:
+        base = f.path.rsplit("/", 1)[-1].lower()
+        if base == "package.json":
+            try:
+                data = json.loads(f.content)
+            except json.JSONDecodeError:
+                continue
+            total += sum(len(data.get(k) or {}) for k in ("dependencies", "devDependencies"))
+        elif base in ("requirements.txt", "requirements-dev.txt"):
+            total += sum(bool(re.match(r"\s*[A-Za-z0-9]", ln)) for ln in f.content.splitlines())
+    return total
+
+
+def scan_dependencies(files: list[RepoFile]) -> tuple[list[dict], dict]:
+    """Return (findings, coverage).
+
+    Coverage says how many listed packages were really looked up, so a clean
+    result is never confused with one where nothing could be checked.
+    """
     pkgs = _collect(files)
+    coverage = {
+        "packages_listed": _count_declared(files),
+        "packages_checked": len(pkgs),
+        "lookup_failed": False,
+    }
     if not pkgs:
-        return []
+        return [], coverage
 
     queries = [
         {"version": v, "package": {"name": n, "ecosystem": e}}
@@ -97,7 +123,8 @@ def scan_dependencies(files: list[RepoFile]) -> list[dict]:
             resp.raise_for_status()
             results = resp.json().get("results", [])
     except (httpx.HTTPError, json.JSONDecodeError):
-        return []  # OSV unreachable — fail soft, don't break the scan
+        # OSV unreachable: keep the other results, but say nothing was checked.
+        return [], {**coverage, "packages_checked": 0, "lookup_failed": True}
 
     severities = _fetch_severities(
         {v["id"] for res in results for v in res.get("vulns") or [] if "id" in v}
@@ -120,4 +147,4 @@ def scan_dependencies(files: list[RepoFile]) -> list[dict]:
             "line": None,
             "detail": f"{eco} · {name}@{ver} · {len(vulns)} advisory(ies): {ids}",
         })
-    return out
+    return out, coverage

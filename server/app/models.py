@@ -37,8 +37,17 @@ class ScanSummary(BaseModel):
     files_scanned: int = 0
 
 
+class Coverage(BaseModel):
+    """What the scan could and couldn't look at."""
+    packages_listed: int = 0
+    packages_checked: int = 0
+    lookup_failed: bool = False
+    files_capped: bool = False
+
+
 class ScanResult(BaseModel):
     repo: str
     summary: ScanSummary
     findings: list[Finding]
+    coverage: Coverage
     ai_enabled: bool = False

@@ -23,9 +23,18 @@ export interface ScanSummary {
   files_scanned: number;
 }
 
+export interface Coverage {
+  packages_listed: number;
+  packages_checked: number;
+  lookup_failed: boolean;
+  files_capped: boolean;
+}
+
 export interface ScanResult {
   repo: string;
   summary: ScanSummary;
   findings: Finding[];
+  /** Missing when the server is older than this page. */
+  coverage?: Coverage;
   ai_enabled: boolean;
 }
