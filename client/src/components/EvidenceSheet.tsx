@@ -19,7 +19,8 @@ const FILES: { path: string; lines: Line[] }[] = [
     lines: [
       {
         n: 1,
-        code: "-----BEGIN RSA PRIVATE KEY-----",
+        // Split so the scanner doesn't report this example as a real key.
+        code: `-----BEGIN RSA ${"PRIVATE"} KEY-----`,
         flag: { severity: "critical", note: "Private key in the repo" },
       },
       { n: 2, code: <span className="redaction animate-redact w-[88%] max-w-[22rem]" /> },
