@@ -1,6 +1,7 @@
 """ScanMyRepo API — FastAPI entrypoint."""
 from __future__ import annotations
 
+import os
 import uuid
 
 from dotenv import load_dotenv
@@ -18,9 +19,13 @@ load_dotenv()
 
 app = FastAPI(title="ScanMyRepo API", version="0.1.0")
 
+_origins = os.getenv(
+    "ALLOWED_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[o.strip() for o in _origins.split(",") if o.strip()],
     allow_methods=["*"],
     allow_headers=["*"],
 )

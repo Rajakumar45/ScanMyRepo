@@ -1,7 +1,8 @@
 import type { ScanResult } from "./types";
 
 export async function scanRepo(repoUrl: string): Promise<ScanResult> {
-  const resp = await fetch("/api/scan", {
+    const API_BASE = import.meta.env.VITE_API_URL ?? "";
+    const resp = await fetch(`${API_BASE}/api/scan`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ repo_url: repoUrl }),
